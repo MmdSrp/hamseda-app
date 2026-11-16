@@ -33,7 +33,7 @@ android {
         // Stores and phones need a bigger versionCode for every build (never lower than an installed one):
         // minutes since 1970 always grows, whichever repository / machine builds it.
         versionCode = (System.currentTimeMillis() / 60_000L).toInt()
-        versionName = "2.0"
+        versionName = "2.1"
     }
 
     signingConfigs {

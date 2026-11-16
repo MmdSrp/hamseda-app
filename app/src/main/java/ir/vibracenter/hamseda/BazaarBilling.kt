@@ -71,8 +71,15 @@ class BazaarBilling(
 
     private fun ensurePayment(): Payment {
         payment?.let { return it }
-        val check = if (Config.BAZAAR_RSA_KEY.isBlank()) SecurityCheck.Disable
-        else SecurityCheck.Enable(Config.BAZAAR_RSA_KEY)
+        // The signature is NOT checked inside the app any more. Poolakey's own check throws
+        // "The purchase was hijacked and it's not a valid purchase" whenever the signature is missing or
+        // does not match the key (test / reviewer purchases, some Bazaar versions, MIUI...), even for real
+        // payments. Bazaar's docs allow SecurityCheck.Disable when purchases are verified through the
+        // server / REST API: the Hamseda server checks the RSA signature and asks Bazaar's API itself
+        // before it activates VIP (vip_bazaar_verify), so security does not depend on the phone.
+        val check = if (Config.BAZAAR_LOCAL_SIGNATURE_CHECK && Config.BAZAAR_RSA_KEY.isNotBlank())
+            SecurityCheck.Enable(Config.BAZAAR_RSA_KEY)
+        else SecurityCheck.Disable
         return Payment(activity, PaymentConfiguration(check)).also { payment = it }
     }
 
@@ -165,7 +172,13 @@ class BazaarBilling(
                     if (consume && type != "subscription") consume(token)
                 }
                 purchaseCanceled { finish(); result("canceled", sku, type) }
-                purchaseFailed { t -> finish(); result("failed", sku, type) { it.put("error", describe(t)) } }
+                purchaseFailed { t ->
+                    finish()
+                    result("failed", sku, type) { it.put("error", describe(t)) }
+                    // The payment may really have gone through at Bazaar even though the answer failed:
+                    // quietly list what the user owns and let the server verify it.
+                    recoverSilently()
+                }
                 failedToBeginFlow { t -> finish(); result("failed", sku, type) { it.put("error", describe(t)) } }
             }
             try {
@@ -181,9 +194,14 @@ class BazaarBilling(
         }
     }
 
+    /** After a failed purchase: look for a purchase that was paid but not delivered (no dialogs, no errors). */
+    private fun recoverSilently() {
+        main.postDelayed({ restore(quiet = true) }, 1500L)
+    }
+
     /** Lists what the user already owns (use it after a reinstall, or to re-check a subscription). */
-    fun restore() {
-        withConnection(fail = { why -> unavailable("", "", why) }) { p ->
+    fun restore(quiet: Boolean = false) {
+        withConnection(fail = { why -> if (!quiet) unavailable("", "", why) }) { p ->
             val list = JSONArray()
             var pending = 2
             val done = {
