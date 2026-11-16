@@ -33,16 +33,9 @@ object Config {
     const val ROOM_POLL_MS = 2500L
 
     /**
-     * false (recommended) = the app does not check the purchase signature itself; the Hamseda server does
-     * (RSA signature + Bazaar REST API). true = Poolakey checks it too, which shows
-     * "The purchase was hijacked and it's not a valid purchase" whenever the signature does not match.
-     */
-    const val BAZAAR_LOCAL_SIGNATURE_CHECK = false
-
-    /**
-     * Cafe Bazaar in-app billing. Paste the RSA public key from the Bazaar developer panel
-     * (Billing section) between the quotes. Empty = the key is not checked inside the app
-     * (then verify every purchase on your server with Bazaar's API).
+     * Cafe Bazaar RSA public key. NOT used inside the app any more (the in-app check caused the false
+     * "purchase was hijacked" error); the same key must be set on the site (admin panel / config.php),
+     * which verifies every purchase on the server.
      */
     const val BAZAAR_RSA_KEY =
         "MIHNMA0GCSqGSIb3DQEBAQUAA4G7ADCBtwKBrwCvmPJYoZH1aJ6/3iU6rUxwTKri2akjTAZPexQ+RLvTU6eej3+fEYdQemNXc1bRu26uJbNSP+yM2Pu6jSzwHlpFzC/6jgy6cIFVRMvIUYVFH5SP3JDiWYIBgLWC8W3n7wqImc9fG7BytnC2wj1UnocPDkBhBXPFXeVymU1gsOm2suE/N3yjwypvPXkEjcNfzCSt0R2vrEg4RVYbPuhIIU3NGd6zmqaeCMThqru9AyMCAwEAAQ=="
