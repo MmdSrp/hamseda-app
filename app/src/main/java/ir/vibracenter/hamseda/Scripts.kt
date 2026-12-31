@@ -134,6 +134,7 @@ object Scripts {
       notify: function (o) { o = o || {}; send(o.title, o); },
       ring: function (o) { o = o || {}; o.type = (o.type === 'call' ? 'call' : 'invite'); send(o.title, o); },
       stopRing: function () { post({ t: 'stopring' }); },
+      logout: function () { post({ t: 'logout' }); },
       billing: 'bazaar',
       // HamsedaApp.buy({ sku:'vip_month', type:'subscription' | 'inapp', payload:'user-12', consume:false })
       // result: window.addEventListener('hamseda-purchase', e => e.detail)  (or window.onHamsedaPurchase)

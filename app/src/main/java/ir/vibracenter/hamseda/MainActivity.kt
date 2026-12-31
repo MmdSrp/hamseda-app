@@ -337,6 +337,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun quitApp() {
         Ringer.stop()
+        NotificationHelper.cancelInvite(this)
         roomActive = false
         serviceRunning = false
         stopRoomService()
@@ -353,6 +354,7 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         if (!initialized) return
         inForeground = true
+        AppState.visible = true
         if (Ringer.stop()) NotificationHelper.cancelInvite(this)
         registerNetworkCallback()
         webView.onResume()
@@ -370,6 +372,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         inForeground = false
+        AppState.visible = false
+        try {
+            CookieManager.getInstance().flush()
+        } catch (e: Exception) {
+            // ignore
+        }
         handler.removeCallbacks(probeLoop)
         unregisterNetworkCallback()
         if (!serviceRunning) {
@@ -387,7 +395,9 @@ class MainActivity : AppCompatActivity() {
         Ringer.stop()
         if (initialized) {
             billing.release()
-            stopRoomService()
+            // With KEEP_ALIVE the service stays on after the activity is gone (swiped away),
+            // so the native poller keeps delivering message / call notifications. quitApp() stops it.
+            if (!Config.KEEP_ALIVE) stopRoomService()
             roomActive = false
             serviceRunning = false
             stopLoadingAnimations()
@@ -590,6 +600,12 @@ class MainActivity : AppCompatActivity() {
                 if (mainFrameError) return
                 pageLoaded = true
                 CookieManager.getInstance().flush()
+                try {
+                    getSharedPreferences("hamseda", MODE_PRIVATE).edit()
+                        .putString("ua", webView.settings.userAgentString).apply()
+                } catch (e: Exception) {
+                    // ignore
+                }
                 webView.visibility = View.VISIBLE
                 hideLoading()
                 syncService()
@@ -998,12 +1014,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
         when (o.optString("t")) {
-            "notify" -> handleNotify(o)
+            // While the app is not on screen the native background poller (Poller) sends message
+            // and call notifications itself, so ignore the site's bridge here to avoid doubles.
+            "notify" -> if (AppState.visible) handleNotify(o)
             "close" -> NotificationHelper.cancelSite(this, o.optString("tag").take(64))
             "stopring" -> {
                 Ringer.stop()
                 NotificationHelper.cancelInvite(this)
             }
+            "logout" -> Poller.reset(this)
             "theme" -> handleTheme(o)
             "buy" -> {
                 val sku = o.optString("sku")

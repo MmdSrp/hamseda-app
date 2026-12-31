@@ -94,6 +94,9 @@ object Ringer {
         }
     }
 
+    /** true while a ringtone / vibration is active. */
+    fun isActive(): Boolean = active
+
     /** Returns true if something was ringing. */
     fun stop(): Boolean {
         val was = active

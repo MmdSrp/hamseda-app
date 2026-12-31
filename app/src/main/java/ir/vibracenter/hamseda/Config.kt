@@ -21,8 +21,11 @@ object Config {
      */
     const val KEEP_ALIVE = true
 
-    /** How long an invitation keeps ringing (ms). */
-    const val INVITE_RING_MS = 30_000L
+    /** How long an invitation or call keeps ringing (ms). */
+    const val INVITE_RING_MS = 35_000L
+
+    /** How often the background service checks the site for new messages / calls (ms). */
+    const val POLL_INTERVAL_MS = 6000L
 
     /** Connection quality check: a reply slower than this (ms) counts as "very weak". */
     const val WEAK_LATENCY_MS = 3500L

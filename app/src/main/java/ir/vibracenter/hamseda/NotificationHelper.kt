@@ -38,7 +38,10 @@ object NotificationHelper {
         val body: String,
         val tag: String,
         val url: String?,
-        val iconUrl: String?
+        val iconUrl: String?,
+        /** When set, the notification opens the full-screen incoming call screen. */
+        val callCode: String? = null,
+        val callFrom: String? = null
     )
 
     fun ensureChannels(ctx: Context) {
@@ -156,13 +159,28 @@ object NotificationHelper {
         return b.build()
     }
 
-    /** A call-style notification for a room invitation (the ringing is done by Ringer). */
+    /** A call-style notification for a room invitation or incoming call (the ringing is done by Ringer). */
     fun showInvite(ctx: Context, n: SiteNotification) {
         val app = ctx.applicationContext
         ensureChannels(app)
         val nm = NotificationManagerCompat.from(app)
         if (!nm.areNotificationsEnabled()) return
 
+        // Show it right away (so the full-screen call screen opens without waiting for the avatar).
+        post(nm, INVITE_NOTIFICATION_ID, buildInvite(app, n, null, fullScreen = true))
+        val iconUrl = n.iconUrl
+        if (!iconUrl.isNullOrBlank()) {
+            iconExecutor.execute {
+                val bmp = fetchIcon(iconUrl)
+                if (bmp != null) {
+                    // Update the same notification with the caller's profile picture.
+                    post(nm, INVITE_NOTIFICATION_ID, buildInvite(app, n, bmp, fullScreen = false))
+                }
+            }
+        }
+    }
+
+    private fun buildInvite(app: Context, n: SiteNotification, icon: Bitmap?, fullScreen: Boolean): Notification {
         val join = appIntent(app, 20, url = n.url, stopRing = true)
         val decline = PendingIntent.getBroadcast(
             app, 21,
@@ -170,7 +188,7 @@ object NotificationHelper {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val text = n.body.ifEmpty { app.getString(R.string.invite_default_text) }
-        val notification = NotificationCompat.Builder(app, CHANNEL_INVITE)
+        val b = NotificationCompat.Builder(app, CHANNEL_INVITE)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ThemeStore.accent(app))
             .setContentTitle(n.title.ifEmpty { app.getString(R.string.invite_default_title) })
@@ -184,8 +202,24 @@ object NotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setTimeoutAfter(Config.INVITE_RING_MS)
-            .build()
-        post(nm, INVITE_NOTIFICATION_ID, notification)
+        if (icon != null) b.setLargeIcon(icon)
+        val code = n.callCode
+        if (fullScreen && !code.isNullOrBlank()) {
+            val callIntent = Intent(app, CallActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION
+                putExtra(CallActivity.EXTRA_NAME, n.title)
+                putExtra(CallActivity.EXTRA_AVATAR, n.iconUrl ?: "")
+                putExtra(CallActivity.EXTRA_CODE, code)
+                putExtra(CallActivity.EXTRA_FROM, n.callFrom ?: "")
+                putExtra(CallActivity.EXTRA_URL, n.url ?: "")
+            }
+            val fs = PendingIntent.getActivity(
+                app, 22, callIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            b.setFullScreenIntent(fs, true)
+        }
+        return b.build()
     }
 
     @SuppressLint("MissingPermission")
@@ -207,7 +241,7 @@ object NotificationHelper {
     }
 
     /** Downloads the notification picture (https, the site's own domain, at most 512 KB). */
-    private fun fetchIcon(url: String): Bitmap? {
+    fun fetchIcon(url: String): Bitmap? {
         var c: HttpsURLConnection? = null
         try {
             c = URL(url).openConnection() as HttpsURLConnection

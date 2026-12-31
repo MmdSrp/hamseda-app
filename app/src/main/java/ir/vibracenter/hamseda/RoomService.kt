@@ -7,13 +7,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Keeps the app alive while it is open (also in the background), so room invitations and site
- * notifications keep arriving, and the microphone / camera keep working while you are inside a room.
+ * Keeps the app alive while it is open (also in the background) and after it is swiped away,
+ * so room invitations, private messages and calls keep arriving (through the native Poller).
  * Android shows an ongoing notification for it ("اتاق در پس‌زمینه فعاله" inside a room, otherwise "Hamseda فعاله").
  */
 class RoomService : Service() {
@@ -23,8 +27,37 @@ class RoomService : Service() {
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private val pollHandler = Handler(Looper.getMainLooper())
+    private val pollExecutor = Executors.newSingleThreadExecutor()
+    private val pollBusy = AtomicBoolean(false)
+
+    private val pollRun = object : Runnable {
+        override fun run() {
+            if (pollBusy.compareAndSet(false, true)) {
+                try {
+                    pollExecutor.execute {
+                        try {
+                            Poller.poll(applicationContext)
+                        } catch (e: Exception) {
+                            // network error: try again next tick
+                        } finally {
+                            pollBusy.set(false)
+                        }
+                    }
+                } catch (e: Exception) {
+                    pollBusy.set(false)
+                }
+            }
+            pollHandler.postDelayed(this, Config.POLL_INTERVAL_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        if (Config.KEEP_ALIVE) pollHandler.postDelayed(pollRun, 3500L)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val inRoom = intent?.getBooleanExtra(EXTRA_IN_ROOM, false) ?: false
@@ -34,7 +67,8 @@ class RoomService : Service() {
             return START_NOT_STICKY
         }
         if (inRoom) acquireWakeLock() else releaseWakeLock()
-        return START_NOT_STICKY
+        // START_STICKY: if Android kills the process, it restarts the service so notifications keep coming.
+        return if (Config.KEEP_ALIVE) START_STICKY else START_NOT_STICKY
     }
 
     private fun granted(permission: String): Boolean =
@@ -69,7 +103,7 @@ class RoomService : Service() {
     private fun types(inRoom: Boolean): Int {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0
         if (!inRoom) {
-            // idle: just waiting for invitations / notifications
+            // idle: waiting for messages / invitations / calls
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             } else {
@@ -107,12 +141,18 @@ class RoomService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // The user swiped the app away: it is closed for good, so remove the notification too.
-        stopSelf()
+        // Swiping the app away must NOT stop notifications: keep polling for messages and calls.
+        // The user can stop it with the "خروج" button in the ongoing notification.
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
+        pollHandler.removeCallbacksAndMessages(null)
+        try {
+            pollExecutor.shutdownNow()
+        } catch (e: Exception) {
+            // ignore
+        }
         releaseWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
