@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import java.io.ByteArrayOutputStream
@@ -213,6 +214,13 @@ object NotificationHelper {
             c.connectTimeout = 4000
             c.readTimeout = 4000
             c.instanceFollowRedirects = false
+            /* کوکی نشست خود WebView تا عکس پروفایل فرستنده هم داخل اعلان بیاید */
+            try {
+                val cookie = CookieManager.getInstance().getCookie(url)
+                if (!cookie.isNullOrEmpty()) c.setRequestProperty("Cookie", cookie)
+            } catch (e: Exception) {
+                // ignore
+            }
             if (c.responseCode != 200) return null
             val limit = 512 * 1024
             val out = ByteArrayOutputStream()

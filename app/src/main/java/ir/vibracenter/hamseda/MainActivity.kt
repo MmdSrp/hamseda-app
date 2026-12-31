@@ -1000,6 +1000,10 @@ class MainActivity : AppCompatActivity() {
         when (o.optString("t")) {
             "notify" -> handleNotify(o)
             "close" -> NotificationHelper.cancelSite(this, o.optString("tag").take(64))
+            "stopring" -> {
+                Ringer.stop()
+                NotificationHelper.cancelInvite(this)
+            }
             "theme" -> handleTheme(o)
             "buy" -> {
                 val sku = o.optString("sku")
