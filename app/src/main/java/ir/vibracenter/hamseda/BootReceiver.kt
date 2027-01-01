@@ -11,6 +11,7 @@ class BootReceiver : BroadcastReceiver() {
         val a = intent.action ?: return
         if (a != Intent.ACTION_BOOT_COMPLETED && a != Intent.ACTION_MY_PACKAGE_REPLACED) return
         if (!Config.KEEP_ALIVE) return
+        KeepAlive.schedule(context)
         try {
             ContextCompat.startForegroundService(
                 context,

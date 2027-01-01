@@ -1,6 +1,7 @@
 package ir.vibracenter.hamseda
 
 import android.Manifest
+import android.app.NotificationManager
 import android.animation.Animator
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
@@ -24,6 +25,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.SpannableString
@@ -364,6 +366,72 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(probeLoop)
         handler.postDelayed(probeLoop, 4000)
         if (pageLoaded) syncService()
+        handler.removeCallbacks(reliabilityAsk)
+        handler.postDelayed(reliabilityAsk, 3500)
+    }
+
+    private val reliabilityAsk = Runnable { maybeAskReliability() }
+
+    /** Asks for the extra permissions that keep notifications/calls alive when the app is closed. */
+    private fun maybeAskReliability() {
+        if (!Config.KEEP_ALIVE || isFinishing || isDestroyed || !pageLoaded) return
+        val prefs = getSharedPreferences("hamseda", MODE_PRIVATE)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !has(Manifest.permission.POST_NOTIFICATIONS) && !prefs.getBoolean("rel_notif_asked", false)) {
+                prefs.edit().putBoolean("rel_notif_asked", true).apply()
+                showDialog(
+                    AlertDialog.Builder(this)
+                        .setTitle("اعلان‌ها بسته است")
+                        .setMessage("برای دیدن اعلان پیام و زنگ تماس، اعلان‌های هم‌صدا را روشن کن.")
+                        .setPositiveButton("باز کردن تنظیمات") { _, _ ->
+                            try {
+                                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                            } catch (e: Exception) {}
+                        }
+                        .setNegativeButton("بعداً", null)
+                )
+                return
+            }
+        } catch (e: Exception) {}
+        try {
+            val pm = getSystemService(POWER_SERVICE) as? PowerManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null && !pm.isIgnoringBatteryOptimizations(packageName) && !prefs.getBoolean("rel_batt_asked", false)) {
+                prefs.edit().putBoolean("rel_batt_asked", true).apply()
+                showDialog(
+                    AlertDialog.Builder(this)
+                        .setTitle("اعلان‌ها در پس‌زمینه فعال بمانند")
+                        .setMessage("برای اینکه وقتی برنامه بسته است هم زنگ تماس و پیام بیاید، بگذار هم‌صدا در پس‌زمینه بدون محدودیت باتری اجرا شود.")
+                        .setPositiveButton("فعال کردن") { _, _ ->
+                            try {
+                                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                            } catch (e: Exception) {
+                                try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (e2: Exception) {}
+                            }
+                        }
+                        .setNegativeButton("بعداً", null)
+                )
+                return
+            }
+        } catch (e: Exception) {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                val nm = getSystemService(NotificationManager::class.java)
+                if (nm != null && !nm.canUseFullScreenIntent() && !prefs.getBoolean("rel_fsi_asked", false)) {
+                    prefs.edit().putBoolean("rel_fsi_asked", true).apply()
+                    showDialog(
+                        AlertDialog.Builder(this)
+                            .setTitle("صفحهٔ تماس تمام‌صفحه")
+                            .setMessage("برای باز شدن صفحهٔ زنگ تماس روی قفل و برنامه‌های دیگر، اجازهٔ «نمایش تمام‌صفحه» را روشن کن.")
+                            .setPositiveButton("باز کردن تنظیمات") { _, _ ->
+                                try {
+                                    startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+                                } catch (e: Exception) {}
+                            }
+                            .setNegativeButton("بعداً", null)
+                    )
+                }
+            } catch (e: Exception) {}
+        }
     }
 
     override fun onStop() {
@@ -379,6 +447,7 @@ class MainActivity : AppCompatActivity() {
             // ignore
         }
         handler.removeCallbacks(probeLoop)
+        handler.removeCallbacks(reliabilityAsk)
         unregisterNetworkCallback()
         if (!serviceRunning) {
             // Nothing keeps the app alive: save battery. Otherwise the page keeps running
@@ -987,6 +1056,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         try {
+            KeepAlive.schedule(this)
             ContextCompat.startForegroundService(
                 this, Intent(this, RoomService::class.java).putExtra(RoomService.EXTRA_IN_ROOM, roomActive)
             )

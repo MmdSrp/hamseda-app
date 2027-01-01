@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.webkit.CookieManager
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -48,6 +49,7 @@ class RoomService : Service() {
                     pollBusy.set(false)
                 }
             }
+            if (Config.KEEP_ALIVE) acquireWakeLock()
             pollHandler.postDelayed(this, Config.POLL_INTERVAL_MS)
         }
     }
@@ -56,7 +58,11 @@ class RoomService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (Config.KEEP_ALIVE) pollHandler.postDelayed(pollRun, 3500L)
+        if (Config.KEEP_ALIVE) {
+            // First poll quickly, then every few seconds.
+            pollHandler.postDelayed(pollRun, 1200L)
+            try { CookieManager.getInstance().flush() } catch (e: Exception) {}
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -66,7 +72,13 @@ class RoomService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (inRoom) acquireWakeLock() else releaseWakeLock()
+        // Keep the CPU awake while waiting for calls/messages, even with the screen off.
+        // Otherwise Doze stops the poller and calls never ring when the phone is asleep.
+        if (Config.KEEP_ALIVE || inRoom) acquireWakeLock() else releaseWakeLock()
+        if (Config.KEEP_ALIVE) {
+            KeepAlive.schedule(this)
+            try { CookieManager.getInstance().flush() } catch (e: Exception) {}
+        }
         // START_STICKY: if Android kills the process, it restarts the service so notifications keep coming.
         return if (Config.KEEP_ALIVE) START_STICKY else START_NOT_STICKY
     }
@@ -119,13 +131,15 @@ class RoomService : Service() {
     }
 
     private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
         try {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hamseda:room").apply {
-                setReferenceCounted(false)
-                acquire(6 * 60 * 60 * 1000L)
+            if (wakeLock == null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hamseda:room").apply {
+                    setReferenceCounted(false)
+                }
             }
+            // refresh the timeout on every poll so it never silently expires
+            wakeLock?.acquire(6 * 60 * 60 * 1000L)
         } catch (e: Exception) {
             // not critical
         }

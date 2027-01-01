@@ -22,6 +22,7 @@
     <!-- Full-screen incoming call screen (over lock screen / other apps) and restart after reboot -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Cafe Bazaar in-app billing -->
     <uses-permission android:name="com.farsitel.bazaar.permission.PAY_THROUGH_BAZAAR" />
@@ -80,6 +81,10 @@
 
         <receiver
             android:name=".RingActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".KeepAliveReceiver"
             android:exported="false" />
 
         <receiver

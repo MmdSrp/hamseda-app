@@ -58,6 +58,16 @@ object SiteApi {
         }
     }
 
+    /** true if the WebView still has the site's login cookie. */
+    fun hasSession(app: Context): Boolean {
+        return try {
+            val c = CookieManager.getInstance().getCookie(Config.ORIGIN + "/")
+            !c.isNullOrEmpty() && c.contains("hs_sid")
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /** Same user agent as the WebView, so the server sees the same device. */
     fun userAgent(app: Context): String {
         val saved = try {
